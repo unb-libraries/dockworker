@@ -8,7 +8,10 @@ then
 fi
 
 echo "Validating commit message..."
-exec < /dev/tty
+# Attach the terminal for the interactive JIRA prompt when one exists.
+if { : < /dev/tty; } 2>/dev/null; then
+  exec < /dev/tty
+fi
 $DOCKWORKER_BIN git:commit:validate-message "$1" || exit 1;
 
 # Return the status of the last run command.

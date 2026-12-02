@@ -23,8 +23,8 @@ class CommitMessageValidateCommands extends DockworkerCommands
     use JiraProjectKeysTrait;
 
     protected const ERROR_INVALID_COMMIT_MESSAGE = 'Invalid commit message!';
-    protected const ERROR_MISSING_JIRA_INFO = 'JIRA project and issue missing from git commit\'s subject line.';
-    protected const WARN_MISSING_JIRA_INFO = 'You have not specified a JIRA project and issue in your subject line.';
+    protected const ERROR_MISSING_JIRA_INFO = 'Commit aborted: add a Refs footer with a JIRA issue.';
+    protected const WARN_MISSING_JIRA_INFO = 'The commit message has no Refs footer with a JIRA issue.';
     protected const ASK_MISSING_JIRA_INFO_ACTION = 'Would you like to (c) create a new stub issue, (l) list open issues, (i) ignore the warning, or (a) abort the commit?';
 
     /**
@@ -43,20 +43,26 @@ class CommitMessageValidateCommands extends DockworkerCommands
     public function validateCommitMsg(
         string $message_file
     ): void {
-        $message = file_get_contents($message_file);
-
-        $this->message = $message;
-        $this->subjectLine = str_contains($message, "\n") ?
-            strstr($message, "\n", true) :
-            $message;
+        $this->setCommitMessage(file_get_contents($message_file));
+        if ($this->isGitGeneratedCommitMessage()) {
+            return;
+        }
+        $valid_keys = array_merge(
+            $this->jiraGlobalProjectKeys,
+            $this->jiraProjectKeys
+        );
 
         // Validators.
         $this->getValidateIsEmpty();
-        $this->getValidateMessageWidth();
-        $this->getValidateBodySeparation();
-        $this->getValidateSubjectLength();
-        $this->getValidateSubjectCapital();
-        $this->getValidatePeriodEnding();
+        if (empty($this->errors)) {
+            $this->getValidateSubjectFormat();
+            $this->getValidateSubjectLength();
+            $this->getValidatePeriodEnding();
+            $this->getValidateSubjectJiraKey($valid_keys);
+            $this->getValidateBodySeparation();
+            $this->getValidateMessageWidth();
+        }
+        $has_jira_reference = $this->getValidateRefsFooter($valid_keys);
 
         // Process universal errors.
         if (!empty($this->errors)) {
@@ -65,42 +71,12 @@ class CommitMessageValidateCommands extends DockworkerCommands
             $this->showSampleCommitMessage();
             exit(1);
         }
+        if (!empty($this->warnings)) {
+            $this->dockworkerIO->warning($this->warnings);
+        }
 
-        $this->validateJiraProjectPrefix();
-    }
-
-    /**
-     * Validates the Jira project prefix in the commit message.
-     *
-     * @throws \Exception
-     */
-    protected function validateJiraProjectPrefix(): void
-    {
-        $valid_keys = array_merge(
-            $this->jiraGlobalProjectKeys,
-            $this->jiraProjectKeys
-        );
-        if (!empty($valid_keys)) {
-            if (!$this->getValidateProjectPrefix($valid_keys)) {
-                $this->dockworkerIO->warning(self::WARN_MISSING_JIRA_INFO);
-                $this->showSampleCommitMessage();
-                $action = $this->dockworkerIO->ask(self::ASK_MISSING_JIRA_INFO_ACTION, 'c');
-                switch ($action) {
-                    case 'i':
-                        break;
-                    case 'l':
-                        $this->dockworkerIO->writeln('Listing open issues in Jira...');
-                        $this->displayOpenJiraIssues();
-                        exit(1);
-                    case 'c':
-                        $this->dockworkerIO->writeln('Creating stub issue in Jira...');
-                        $this->createNewJiraStubIssue();
-                        exit(1);
-                    default:
-                        $this->dockworkerIO->error(self::ERROR_MISSING_JIRA_INFO);
-                        exit(1);
-                }
-            }
+        if (!empty($valid_keys) && !$has_jira_reference) {
+            $this->handleMissingJiraReference();
         }
     }
 
@@ -116,5 +92,37 @@ class CommitMessageValidateCommands extends DockworkerCommands
         // Validates the commit message's filepath.
         $message_file = $commandData->input()->getArgument('message_file');
         $this->exceptIfFileDoesNotExist($message_file);
+    }
+
+    /**
+     * Asks the user how to proceed when the message references no Jira issue.
+     *
+     * Without a terminal to ask on, the commit proceeds with the warning.
+     *
+     * @throws \Exception
+     */
+    protected function handleMissingJiraReference(): void
+    {
+        $this->dockworkerIO->warning(self::WARN_MISSING_JIRA_INFO);
+        $this->showSampleCommitMessage();
+        if (!stream_isatty(STDIN)) {
+            return;
+        }
+        $action = $this->dockworkerIO->ask(self::ASK_MISSING_JIRA_INFO_ACTION, 'c');
+        switch ($action) {
+            case 'i':
+                break;
+            case 'l':
+                $this->dockworkerIO->writeln('Listing open issues in Jira...');
+                $this->displayOpenJiraIssues();
+                exit(1);
+            case 'c':
+                $this->dockworkerIO->writeln('Creating stub issue in Jira...');
+                $this->createNewJiraStubIssue();
+                exit(1);
+            default:
+                $this->dockworkerIO->error(self::ERROR_MISSING_JIRA_INFO);
+                exit(1);
+        }
     }
 }
