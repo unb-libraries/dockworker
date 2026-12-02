@@ -13,7 +13,7 @@
   "minimum-stability": "dev",
   "prefer-stable": true,
   "require": {
-    "consolidation/robo": "^4",
+    "consolidation/robo": "^5",
     "czproject/git-php": "^4",
     "ext-curl": "*",
     "ext-dom": "*",
