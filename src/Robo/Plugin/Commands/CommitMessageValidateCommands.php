@@ -23,8 +23,8 @@ class CommitMessageValidateCommands extends DockworkerCommands
     use JiraProjectKeysTrait;
 
     protected const ERROR_INVALID_COMMIT_MESSAGE = 'Invalid commit message!';
-    protected const ERROR_MISSING_JIRA_INFO = 'Commit aborted: add a Refs footer with a JIRA issue.';
-    protected const WARN_MISSING_JIRA_INFO = 'The commit message has no Refs footer with a JIRA issue.';
+    protected const ERROR_MISSING_JIRA_INFO = 'Commit aborted: add a Refs footer with a JIRA issue or FogBugz case.';
+    protected const WARN_MISSING_JIRA_INFO = 'The commit message has no Refs footer with a JIRA issue or FogBugz case.';
     protected const ASK_MISSING_JIRA_INFO_ACTION = 'Would you like to (c) create a new stub issue, (l) list open issues, (i) ignore the warning, or (a) abort the commit?';
 
     /**
@@ -62,7 +62,7 @@ class CommitMessageValidateCommands extends DockworkerCommands
             $this->getValidateBodySeparation();
             $this->getValidateMessageWidth();
         }
-        $has_jira_reference = $this->getValidateRefsFooter($valid_keys);
+        $has_issue_reference = $this->getValidateRefsFooter($valid_keys);
 
         // Process universal errors.
         if (!empty($this->errors)) {
@@ -75,7 +75,7 @@ class CommitMessageValidateCommands extends DockworkerCommands
             $this->dockworkerIO->warning($this->warnings);
         }
 
-        if (!empty($valid_keys) && !$has_jira_reference) {
+        if (!empty($valid_keys) && !$has_issue_reference) {
             $this->handleMissingJiraReference();
         }
     }
@@ -95,7 +95,7 @@ class CommitMessageValidateCommands extends DockworkerCommands
     }
 
     /**
-     * Asks the user how to proceed when the message references no Jira issue.
+     * Asks the user how to proceed when the message references no issue.
      *
      * Without a terminal to ask on, the commit proceeds with the warning.
      *

@@ -191,33 +191,40 @@ trait GitCommitMessageValidatorTrait
     }
 
     /**
-     * Validates the Refs footers and looks for a reference to a Jira issue.
+     * Validates the Refs footers and looks for a reference to an issue.
+     *
+     * A footer accepts Jira issue keys ('KEY-123') and FogBugz cases
+     * ('BugzID: 123'), the text the FogBugz GitHub webhook matches.
      *
      * @param string[] $project_keys
      *   An array of Jira project keys acceptable for this message.
      *
      * @return bool
-     *   True if a Refs footer holds an issue from one of the project keys.
-     *   False otherwise.
+     *   True if a Refs footer holds a FogBugz case or an issue from one of
+     *   the project keys. False otherwise.
      */
     private function getValidateRefsFooter(array $project_keys): bool
     {
         $has_reference = false;
-        $key = '[A-Z][A-Z0-9]*-[0-9]+';
+        $reference = '(?:[A-Z][A-Z0-9]*-[0-9]+|BugzID: [0-9]+)';
         $body_lines = array_slice(explode("\n", $this->message), 1);
         foreach ($body_lines as $line) {
             if (!preg_match('/^refs\b/i', $line)) {
                 continue;
             }
-            if (!preg_match("/^Refs: ($key(, $key)*)$/", $line, $matches)) {
+            if (!preg_match("/^Refs: ($reference(?:, $reference)*)$/", $line, $matches)) {
                 $this->errors[] = sprintf(
-                    "Footer '%s' is malformed. Write 'Refs: KEY-123', with several keys separated by ', '",
+                    "Footer '%s' is malformed. Write 'Refs: KEY-123' or 'Refs: BugzID: 123', "
+                    . "with several references separated by ', '",
                     $line
                 );
                 continue;
             }
             foreach (explode(', ', $matches[1]) as $issue) {
-                if (in_array(strstr($issue, '-', true), $project_keys, true)) {
+                if (
+                    str_starts_with($issue, 'BugzID: ')
+                    || in_array(strstr($issue, '-', true), $project_keys, true)
+                ) {
                     $has_reference = true;
                 }
             }
@@ -246,13 +253,16 @@ trait GitCommitMessageValidatorTrait
     }
 
     /**
-     * Validates that the subject line is free of Jira issue keys.
+     * Validates that the subject line is free of issue references.
      *
      * @param string[] $project_keys
      *   An array of Jira project keys that apply to this application.
      */
     private function getValidateSubjectJiraKey(array $project_keys): void
     {
+        if (preg_match('/\bBugzID\b/i', $this->subjectLine)) {
+            $this->errors[] = "Subject line holds a FogBugz case. Move it to a 'Refs: BugzID: 123' footer";
+        }
         if (empty($project_keys)) {
             return;
         }
